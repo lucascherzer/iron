@@ -85,6 +85,11 @@ impl IrohConfig {
         Ok(iroh::RelayMode::custom(urls))
     }
 
+    /// The `N0` preset picks the crypto provider from iroh's features. The
+    /// workspace enables aws-lc-rs with rustls' `prefer-post-quantum`, so
+    /// handshakes use the hybrid X25519MLKEM768 key exchange when the peer
+    /// supports it and fall back to X25519 otherwise. See the root
+    /// `Cargo.toml` and `doc/security.md`.
     fn endpoint_builder(&self) -> Result<iroh::endpoint::Builder> {
         let mut builder = Endpoint::builder(N0).relay_mode(self.relay_mode()?);
         if let Some(server) = &self.pkarr_server {
@@ -321,5 +326,57 @@ mod config_tests {
             .relay_mode()
             .is_err()
         );
+    }
+}
+
+#[cfg(test)]
+mod pq_tests {
+    use super::*;
+    use iroh::address_lookup::memory::MemoryLookup;
+
+    const TEST_ALPN: &[u8] = b"iron/pq-test";
+
+    /// Two endpoints built like production nodes must negotiate the
+    /// post-quantum hybrid key exchange. Catches iroh falling back to ring
+    /// (e.g. `tls-ring` re-enabled) or `prefer-post-quantum` going missing.
+    #[tokio::test]
+    async fn handshake_negotiates_post_quantum_kx() {
+        let lookup = MemoryLookup::default();
+        let bind = async || {
+            IrohConfig::default()
+                .endpoint_builder()
+                .unwrap()
+                .relay_mode(iroh::RelayMode::Disabled)
+                .clear_address_lookup()
+                .address_lookup(lookup.clone())
+                .alpns(vec![TEST_ALPN.to_vec()])
+                .bind()
+                .await
+                .unwrap()
+        };
+        let client = bind().await;
+        let server = bind().await;
+        lookup.add_endpoint_info(server.addr());
+        let server_id = server.id();
+
+        let accept = tokio::spawn(async move {
+            let conn = server.accept().await.unwrap().await.unwrap();
+            // Keep the server alive until the client has read its side.
+            conn.closed().await;
+        });
+        let conn = client.connect(server_id, TEST_ALPN).await.unwrap();
+
+        let data = conn.handshake_data().unwrap();
+        let data = data
+            .downcast::<noq::crypto::rustls::HandshakeData>()
+            .expect("iroh should use the rustls session");
+        assert_eq!(
+            data.negotiated_key_exchange_group,
+            Some(rustls::NamedGroup::X25519MLKEM768),
+            "handshake should use the post-quantum hybrid key exchange"
+        );
+
+        conn.close(0u32.into(), b"done");
+        accept.await.unwrap();
     }
 }
