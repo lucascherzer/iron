@@ -19,7 +19,7 @@ futures = "0.3"
 figment = { version = "0.10", features = ["env", "toml"] }
 hex = "0.4"
 hickory-proto = "0.26"
-iroh = "1.0.0-rc.0"
+iroh = "1.7"
 iron-core = { path = "crates/iron-core" }
 iron-desktop = { path = "crates/iron-desktop" }
 nix = { version = "0.31", features = ["user"] }
