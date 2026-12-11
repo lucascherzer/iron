@@ -100,26 +100,6 @@ When two iron nodes connect:
 
 **Result**: When you receive a packet from a connection, you **know** which EndpointId sent it (cryptographically verified).
 
-### Post-Quantum Key Exchange
-
-Iron builds iroh with the aws-lc-rs crypto provider and rustls'
-`prefer-post-quantum` feature (root `Cargo.toml`). Handshakes prefer the
-hybrid **X25519MLKEM768** key exchange (X25519 + ML-KEM-768): the session keys
-stay secret as long as either primitive holds, which protects recorded
-traffic against later decryption by a quantum computer ("harvest now,
-decrypt later").
-
-- **Preferred, not required**: peers without PQ support (older iron builds,
-  stock iroh endpoints, relays) fall back to plain X25519.
-- **Authentication is not PQ**: identities remain Ed25519, so an active
-  attacker with a quantum computer could still impersonate a node.
-- **Cost**: roughly 1 KB extra per direction in the handshake.
-- **Guarded by** `node::pq_tests` in iron-core, which asserts the negotiated
-  group. Note that iroh's default `tls-ring` feature would silently win over
-  aws-lc-rs, so iroh's default features must stay disabled.
-
-Background: <https://www.iroh.computer/blog/iroh-post-quantum-handshakes>
-
 ---
 
 ## Source Address Rewriting
